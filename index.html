@@ -1890,6 +1890,26 @@
   .ep-ph .ep-rk{width:18px;height:18px;font-size:9.5px;}
   .ep-popup .leaflet-popup-content{max-width:320px;}
 
+  /* ===================== v4.0: INSET MAP (desktop browsers only) ===================== */
+  #inset-wrap{display:none;position:relative;flex:none;}
+  @media (min-width:1200px) and (hover:hover) and (pointer:fine){ #inset-wrap{display:block;} }
+  #inset-wrap.is-hidden #inset-map, #inset-wrap.is-hidden #inset-hide{display:none !important;}
+  #inset-hide{position:absolute;top:4px;right:4px;z-index:600;width:20px;height:20px;padding:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(12,25,34,0.85);border:1px solid var(--line);border-radius:2px;color:var(--slate-300);cursor:pointer;font-size:14px;line-height:1;}
+  #inset-hide:hover{color:var(--white);border-color:var(--slate-500);}
+  #inset-show{display:none;width:34px;height:34px;align-items:center;justify-content:center;padding:0;cursor:pointer;
+    background:rgba(12,25,34,0.92);border:1px solid var(--line);border-radius:3px;box-shadow:0 4px 18px rgba(0,0,0,0.45);color:var(--slate-300);}
+  #inset-show:hover{background:rgba(40,55,66,0.95);color:var(--white);}
+  #inset-show svg{width:18px;height:18px;}
+  #inset-wrap.is-hidden #inset-show{display:flex;}
+  #inset-map{display:block;position:relative;flex:none;background:#0c1922;border:1px solid var(--line);border-radius:3px;
+    box-shadow:0 4px 18px rgba(0,0,0,0.45);overflow:hidden;cursor:pointer;}
+  #inset-map .leaflet-container, #inset-map.leaflet-container{background:#0c1922;font:inherit;}
+  #inset-map::after{content:'Overview';position:absolute;left:5px;bottom:3px;z-index:500;pointer-events:none;
+    font-family:'IBM Plex Mono',monospace;font-size:8px;letter-spacing:1px;text-transform:uppercase;color:#0b1018;
+    text-shadow:0 0 2px #fff,0 0 3px #fff;}
+  #inset-map.on-dark::after{color:#fff;text-shadow:0 0 2px #000,0 0 3px #000;}
+
   @media (pointer:coarse){
     #ep-toggle{min-height:36px;}
     .ep-row{min-height:42px;}
@@ -2042,6 +2062,12 @@
           <button type="button" class="mt-btn" data-tool="swipe" title="Swipe compare" aria-label="Swipe compare"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="1.5"/><path d="M3 4.5h9v15H3z" fill="currentColor" fill-opacity="0.22" stroke="none"/><path d="M12 2.5v19"/><path d="M8.5 12H5.5m0 0 1.5-1.5M5.5 12 7 13.5M15.5 12h3m0 0L17 10.5m1.5 1.5L17 13.5"/></svg></button>
           <!-- v3.0: full screen -->
           <button type="button" class="mt-btn mt-fs" id="mt-fs-btn" title="Full screen" aria-label="Full screen" aria-pressed="false"><svg class="fs-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><svg class="fs-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+        </div>
+        <!-- v4.0: inset (overview) map, desktop browsers only -->
+        <div id="inset-wrap">
+          <div id="inset-map" title="Overview map: click to move the map there" aria-label="Overview map"></div>
+          <button type="button" id="inset-hide" title="Hide overview map" aria-label="Hide overview map">&times;</button>
+          <button type="button" id="inset-show" title="Show overview map" aria-label="Show overview map"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><rect x="11" y="8" width="6" height="5" stroke-width="1.5"/></svg></button>
         </div>
         <div class="mt-panel" id="mt-measure">
           <div class="mt-head"><span class="mt-title" id="mt-measure-title">Measure Distance</span><button type="button" class="mt-x" data-close title="Close and clear">&times;</button></div>
@@ -9109,6 +9135,111 @@ window.ggEPCore = {EMBED, CFG, GATES, TIERS, ACTIONS, STAGES, parseWorkbook, fmt
     ep.error = (err && err.message ? err.message : 'unknown error') + ' (needs a current version of Edge or Chrome)';
     renderStats(); renderPanelChrome();
   });
+})();
+</script>
+<script>
+/* =====================================================================================
+   v4.0: INSET (OVERVIEW) MAP
+   A small locator map beside the map tools, top right: as tall as the tool column, in the
+   same panel style. It uses whichever basemap is on the main map (Satellite, USGS Topo, Topo
+   or Elevation; under a Hyperspectral or Geophysics raster, the reference basemap kept beneath
+   it), sits a few zoom levels further out, and outlines the area in view in amber. In 3D it
+   follows the 3D camera. Click it to move the map there.
+   Desktop browsers only (wide screen with a mouse); phones and tablets never build it.
+   ===================================================================================== */
+(function ggInsetMap(){
+  const mq = matchMedia('(min-width: 1200px) and (hover: hover) and (pointer: fine)');
+  const box = document.getElementById('inset-map');
+  const stack = document.querySelector('#map-tools .mt-stack');
+  if(!box || !stack) return;
+  let im = null, tile = null, tileKey = null, rect = null, dot = null, raf = 0;
+  const ZOOM_OUT = 5;
+
+  function size(){
+    const h = Math.max(120, Math.round(stack.getBoundingClientRect().height));
+    box.style.height = h + 'px';
+    box.style.width = Math.round(h * 1.3) + 'px';
+    if(im) im.invalidateSize({pan:false});
+  }
+  function currentBase(){ return Object.keys(basemaps).find(k => map.hasLayer(basemaps[k])) || 'topo'; }
+  function syncBase(){
+    if(!im) return;
+    const k = currentBase();
+    if(k === tileKey) return;
+    tileKey = k;
+    const src = basemaps[k];
+    const next = L.tileLayer(src._url, Object.assign({}, src.options, {attribution:''}));
+    next.addTo(im);
+    if(tile) im.removeLayer(tile);
+    tile = next;
+    box.classList.toggle('on-dark', k === 'satellite');
+  }
+  function view(){
+    /* {center, zoom (Leaflet scale), bounds} of whichever map is showing */
+    const g = window.GG3D, m3 = g && g.isActive() ? g.map : null;
+    if(m3){
+      const c = m3.getCenter(), b = m3.getBounds();
+      return {center: L.latLng(c.lat, c.lng), zoom: m3.getZoom() + 1, tilted: m3.getPitch() > 20,
+              bounds: L.latLngBounds([b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()])};
+    }
+    return {center: map.getCenter(), zoom: map.getZoom(), bounds: map.getBounds()};
+  }
+  function update(){
+    raf = 0;
+    if(!im || !mq.matches || hidden) return;
+    syncBase();
+    const v = view();
+    const z = Math.max(3, Math.min(11, Math.round(v.zoom) - ZOOM_OUT - (v.tilted ? 1 : 0)));   // a tilted 3D view sees further
+    im.setView(v.center, z, {animate:false});
+    rect.setBounds(v.bounds);
+    /* when the view is too small to draw as a box, a dot marks it instead */
+    const a = im.latLngToContainerPoint(v.bounds.getNorthWest()), b = im.latLngToContainerPoint(v.bounds.getSouthEast());
+    const small = Math.abs(b.x - a.x) < 8 || Math.abs(b.y - a.y) < 8;
+    rect.setStyle({opacity: small ? 0 : 1, fillOpacity: small ? 0 : 0.14});
+    dot.setLatLng(v.center).setStyle({opacity: small ? 1 : 0, fillOpacity: small ? 1 : 0});
+  }
+  const soon = () => { if(!raf) raf = requestAnimationFrame(update); };
+
+  function build(){
+    if(im) return;
+    im = L.map(box, {zoomControl:false, attributionControl:false, dragging:false, scrollWheelZoom:false,
+      doubleClickZoom:false, boxZoom:false, keyboard:false, touchZoom:false, tap:false, inertia:false,
+      fadeAnimation:false, zoomAnimation:false});
+    rect = L.rectangle([[0,0],[0,0]], {color:'#e8c05e', weight:1.6, fillColor:'#e8c05e', fillOpacity:0.14, interactive:false}).addTo(im);
+    dot = L.circleMarker([0,0], {radius:3.5, color:'#0b1018', weight:1.2, fillColor:'#e8c05e', fillOpacity:1, interactive:false}).addTo(im);
+    im.on('click', e=>{
+      const g = window.GG3D;
+      if(g && g.isActive() && g.map) g.map.easeTo({center:[e.latlng.lng, e.latlng.lat], duration:900});
+      else map.panTo(e.latlng);
+    });
+    map.on('move zoom moveend', soon);
+    map.on('layeradd layerremove', soon);
+    if(window.GG3D) window.GG3D.ready(m3 => { m3.on('move', soon); });
+    if(window.ResizeObserver) new ResizeObserver(size).observe(stack);
+    size(); update();
+  }
+  /* Hide / show: the hidden state is remembered in this browser */
+  const wrap = document.getElementById('inset-wrap');
+  const KEY = 'gg-inset-hidden';
+  let hidden = false;
+  try { hidden = localStorage.getItem(KEY) === '1'; } catch(e){}
+  function setHidden(h){
+    hidden = h;
+    wrap.classList.toggle('is-hidden', h);
+    try { localStorage.setItem(KEY, h ? '1' : '0'); } catch(e){}
+    if(!h && mq.matches){ build(); size(); soon(); }
+  }
+  document.getElementById('inset-hide').addEventListener('click', e => { e.stopPropagation(); setHidden(true); });
+  document.getElementById('inset-show').addEventListener('click', () => setHidden(false));
+  wrap.classList.toggle('is-hidden', hidden);
+  function onMode(){
+    if(mq.matches && !hidden){ build(); size(); soon(); }
+  }
+  (mq.addEventListener ? mq.addEventListener('change', onMode) : mq.addListener(onMode));
+  /* the 3D button swaps maps: follow it */
+  ['mt-3d-btn', 'v3-exit', 'v3-x'].forEach(id => { const el = document.getElementById(id); if(el) el.addEventListener('click', () => setTimeout(soon, 450)); });
+  document.addEventListener('keydown', e => { if(e.key === 'Escape') setTimeout(soon, 450); });
+  onMode();
 })();
 </script>
 <script>
